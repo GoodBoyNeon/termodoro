@@ -8,7 +8,6 @@ use ratatui::{
     widgets::{Block, Paragraph, Widget},
 };
 use std::{
-    fmt::format,
     io,
     time::{Duration, Instant},
 };
@@ -21,6 +20,8 @@ enum Phase {
 }
 
 const MODES: [u64; 5] = [5 * 60, 10 * 60, 25 * 60, 30 * 60, 60 * 60]; // seconds
+const BREAK_SECS: u64 = 5 * 60;
+const LONG_BREAK_SECS: u64 = 15 * 60;
 
 impl Default for App {
     fn default() -> Self {
@@ -109,10 +110,10 @@ impl App {
                 self.work_count += 1;
                 if self.work_count.is_multiple_of(4) {
                     self.phase = Phase::LongBreak;
-                    self.secs = 15 * 60;
+                    self.secs = LONG_BREAK_SECS;
                 } else {
                     self.phase = Phase::Break;
-                    self.secs = 5 * 60;
+                    self.secs = BREAK_SECS;
                 }
             }
         }
@@ -149,16 +150,19 @@ impl App {
         match key_event.code {
             KeyCode::Char('q') => self.exit(),
             KeyCode::Tab => self.screen = self.next_screen(),
-            KeyCode::Char(' ') => {
+
+            KeyCode::Char(' ') if self.screen == Screen::Timer => {
                 self.running = !self.running;
                 self.last_tick = Instant::now();
                 self.initial_screen = self.secs == MODES[self.mode];
             }
-            KeyCode::Char(n @ '1'..='5') if !self.running => {
+            KeyCode::Char(n @ '1'..='5') if self.screen == Screen::Timer && !self.running => {
                 self.set_mode(n as usize - '1' as usize)
             }
             KeyCode::Char('r')
-                if !self.running && key_event.modifiers.contains(KeyModifiers::ALT) =>
+                if self.screen == Screen::Timer
+                    && !self.running
+                    && key_event.modifiers.contains(KeyModifiers::ALT) =>
             {
                 self.set_mode(self.mode)
             }
@@ -209,10 +213,17 @@ impl App {
             .centered()
             .render(timer_area, buf);
 
-        Paragraph::new(progress_bar(self.secs, MODES[self.mode]))
-            .fg(timer_color)
-            .centered()
-            .render(progress_bar_area, buf);
+        Paragraph::new(progress_bar(
+            self.secs,
+            match self.phase {
+                Phase::Work => MODES[self.mode],
+                Phase::Break => BREAK_SECS,
+                Phase::LongBreak => LONG_BREAK_SECS,
+            },
+        ))
+        .fg(timer_color)
+        .centered()
+        .render(progress_bar_area, buf);
 
         Line::from(phase)
             .fg(phase_color)
