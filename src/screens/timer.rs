@@ -1,0 +1,98 @@
+use crate::{
+    app::App,
+    ui::widgets::{glyph_format, progress_bar},
+};
+
+use ratatui::prelude::Widget;
+use ratatui::{
+    buffer::Buffer,
+    layout::{Constraint, Flex, Layout, Rect},
+    prelude::Stylize,
+    style::Color,
+    text::Line,
+    widgets::Paragraph,
+};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Phase {
+    Work,
+    Break,
+    LongBreak,
+}
+
+pub const MODES: [u64; 5] = [5 * 60, 10 * 60, 25 * 60, 30 * 60, 60 * 60]; // seconds
+pub const BREAK_SECS: u64 = 5 * 60;
+pub const LONG_BREAK_SECS: u64 = 15 * 60;
+
+pub fn render(app: &App, area: Rect, buf: &mut Buffer) {
+    let time = format!(
+        "{:02}:{:02}:{:02}",
+        app.secs / 3600,
+        (app.secs / 60) % 60,
+        app.secs % 60
+    );
+
+    let [main_area, mode_area] =
+        Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
+
+    let [central_area, _, phase_area, paused_area] = Layout::vertical([
+        Constraint::Length(8), // timer
+        Constraint::Length(1), // gap
+        Constraint::Length(1), // phase
+        Constraint::Length(1), // paused status
+    ])
+    .flex(Flex::Center)
+    .areas(main_area);
+
+    let (phase, phase_color, timer_color) = match app.phase {
+        Phase::Work => ("Work", Color::Yellow, Color::White),
+        Phase::Break => ("Break", Color::Green, Color::Green),
+        Phase::LongBreak => ("Long Break", Color::Blue, Color::Blue),
+    };
+
+    let [timer_area, _, progress_bar_area] = Layout::vertical([
+        Constraint::Length(5),
+        Constraint::Length(2),
+        Constraint::Length(1),
+    ])
+    .flex(Flex::Center)
+    .areas(central_area);
+
+    Paragraph::new(glyph_format(&time))
+        .fg(timer_color)
+        .centered()
+        .render(timer_area, buf);
+
+    Paragraph::new(progress_bar(
+        app.secs,
+        match app.phase {
+            Phase::Work => MODES[app.mode],
+            Phase::Break => BREAK_SECS,
+            Phase::LongBreak => LONG_BREAK_SECS,
+        },
+    ))
+    .fg(timer_color)
+    .centered()
+    .render(progress_bar_area, buf);
+
+    Line::from(phase)
+        .fg(phase_color)
+        .bold()
+        .centered()
+        .render(phase_area, buf);
+
+    if !app.running && !app.initial_screen {
+        Line::from("(paused)".gray())
+            .centered()
+            .render(paused_area, buf);
+    };
+
+    if !app.running {
+        Line::from(vec![
+            "Current Mode: ".gray(),
+            format!("{} min", MODES[app.mode] / 60).green(),
+        ])
+        .centered()
+        .render(mode_area, buf);
+    }
+}
