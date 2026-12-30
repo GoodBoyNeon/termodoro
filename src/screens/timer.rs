@@ -3,15 +3,17 @@ use crate::{
     ui::widgets::{glyph_format, progress_bar},
 };
 
-use ratatui::prelude::Widget;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::{
     buffer::Buffer,
     layout::{Constraint, Flex, Layout, Rect},
-    prelude::Stylize,
+    prelude::{Stylize, Widget},
     style::Color,
     text::Line,
+    text::Span,
     widgets::Paragraph,
 };
+use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -95,4 +97,30 @@ pub fn render(app: &App, area: Rect, buf: &mut Buffer) {
         .centered()
         .render(mode_area, buf);
     }
+}
+
+pub fn handle_key(app: &mut App, key: KeyEvent) {
+    match key.code {
+        KeyCode::Char(' ') => {
+            app.running = !app.running;
+            app.last_tick = Instant::now();
+            app.initial_screen = app.secs == MODES[app.mode];
+        }
+        KeyCode::Char(n @ '1'..='5') if !app.running => app.set_mode(n as usize - '1' as usize),
+        KeyCode::Char('r') if !app.running && key.modifiers.contains(KeyModifiers::ALT) => {
+            app.set_mode(app.mode)
+        }
+        _ => {}
+    }
+}
+
+pub fn hints() -> Vec<Span<'static>> {
+    vec![
+        " Start/Pause ".into(),
+        "<Space>".blue().bold(),
+        " Restart ".into(),
+        "<Alt + R>".blue().bold(),
+        " Change Mode ".into(),
+        "<1-5>".blue().bold(),
+    ]
 }

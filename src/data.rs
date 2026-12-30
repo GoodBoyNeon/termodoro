@@ -1,4 +1,5 @@
 use chrono::NaiveDate;
+use std::collections::HashMap;
 use std::io::Write;
 use std::{fs, io, path::PathBuf};
 
@@ -24,4 +25,23 @@ pub fn save_session(date: NaiveDate, minutes: u64) -> io::Result<()> {
         .open(path)?;
 
     writeln!(file, "{date},{minutes}")
+}
+
+pub fn load_sessions() -> HashMap<NaiveDate, u64> {
+    let mut days = HashMap::new();
+
+    let Ok(text) = data_file().and_then(fs::read_to_string) else {
+        return days;
+    };
+
+    for line in text.lines() {
+        let Some((date, minutes)) = line.split_once(',') else {
+            continue;
+        };
+        if let (Ok(date), Ok(minutes)) = (date.parse::<NaiveDate>(), minutes.parse::<u64>()) {
+            *days.entry(date).or_insert(0) += minutes;
+        }
+    }
+
+    days
 }

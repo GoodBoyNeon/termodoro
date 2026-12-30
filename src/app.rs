@@ -1,11 +1,13 @@
 use crate::data;
+use crate::screens::stats::StatsView;
 use crate::screens::timer::Phase;
 use crate::screens::{
     stats,
     timer::{self, MODES},
 };
 
-use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+use chrono::NaiveDate;
+use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::prelude::Stylize;
 use ratatui::{
     DefaultTerminal, Frame,
@@ -14,6 +16,7 @@ use ratatui::{
     text::Line,
     widgets::{Block, Widget},
 };
+use std::collections::HashMap;
 use std::io;
 use std::time::{Duration, Instant};
 
@@ -28,6 +31,7 @@ impl Default for App {
             phase: Phase::Work,
             work_count: 0,
             last_tick: Instant::now(),
+            history: data::load_sessions(),
             exit: false,
         }
     }
@@ -41,6 +45,7 @@ pub struct App {
     pub screen: Screen,
     pub initial_screen: bool,
     pub phase: Phase,
+    pub history: HashMap<NaiveDate, u64>,
     pub last_tick: Instant,
     pub work_count: u8,
     pub exit: bool,
@@ -49,11 +54,11 @@ pub struct App {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Screen {
     Timer,
-    Stats,
+    Stats(StatsView),
 }
 
 impl App {
-    fn set_mode(&mut self, mode: usize) {
+    pub fn set_mode(&mut self, mode: usize) {
         self.mode = mode;
         self.secs = MODES[mode];
         self.running = false;
@@ -84,6 +89,8 @@ impl App {
 
                 let today = chrono::Local::now().date_naive();
                 let _ = data::save_session(today, MODES[self.mode] / 60);
+
+                self.history = data::load_sessions();
 
                 if self.work_count.is_multiple_of(4) {
                     self.phase = Phase::LongBreak;
@@ -127,23 +134,10 @@ impl App {
         match key_event.code {
             KeyCode::Char('q') => self.exit(),
             KeyCode::Tab => self.screen = self.next_screen(),
-
-            KeyCode::Char(' ') if self.screen == Screen::Timer => {
-                self.running = !self.running;
-                self.last_tick = Instant::now();
-                self.initial_screen = self.secs == MODES[self.mode];
-            }
-            KeyCode::Char(n @ '1'..='5') if self.screen == Screen::Timer && !self.running => {
-                self.set_mode(n as usize - '1' as usize)
-            }
-            KeyCode::Char('r')
-                if self.screen == Screen::Timer
-                    && !self.running
-                    && key_event.modifiers.contains(KeyModifiers::ALT) =>
-            {
-                self.set_mode(self.mode)
-            }
-            _ => {}
+            _ => match self.screen {
+                Screen::Timer => timer::handle_key(self, key_event),
+                Screen::Stats(ref mut view) => stats::handle_key(view, key_event),
+            },
         }
     }
 
@@ -153,16 +147,16 @@ impl App {
 
     fn next_screen(&self) -> Screen {
         match self.screen {
-            Screen::Timer => Screen::Stats,
-            Screen::Stats => Screen::Timer,
+            Screen::Timer => Screen::Stats(StatsView::Year),
+            Screen::Stats(_) => Screen::Timer,
         }
     }
 }
 
 impl Widget for &App {
     fn render(self, area: Rect, buf: &mut Buffer) {
-        let tab = |name: &str, screen: Screen| {
-            if self.screen == screen {
+        let tab = |name: &str, active: bool| {
+            if active {
                 format!("[{name}]").yellow().bold()
             } else {
                 format!(" {name} ").gray()
@@ -171,22 +165,17 @@ impl Widget for &App {
 
         let title = Line::from(vec![
             "TERMODORO  ".bold(),
-            tab("Timer", Screen::Timer),
-            tab("Stats", Screen::Stats),
+            tab("Timer", matches!(self.screen, Screen::Timer)),
+            tab("Stats", matches!(self.screen, Screen::Stats(_))),
         ]);
 
         let mut hints = vec![" Switch ".into(), "<Tab>".blue().bold()];
 
-        if self.screen == Screen::Timer {
-            hints.extend([
-                " Start/Pause ".into(),
-                "<Space>".blue().bold(),
-                " Restart ".into(),
-                "<Alt + R>".blue().bold(),
-                " Change Mode ".into(),
-                "<1-5>".blue().bold(),
-            ]);
-        }
+        hints.extend(match self.screen {
+            Screen::Timer => timer::hints(),
+            Screen::Stats(_) => stats::hints(),
+        });
+
         hints.extend([" Quit ".into(), "<Q>".blue().bold()]);
 
         let block = Block::default()
@@ -196,14 +185,15 @@ impl Widget for &App {
         let area = area.inner(Margin::new(0, 1));
         let inner = block.inner(area);
 
-        // still hidden while the timer runs, like before
-        if !self.running || self.screen == Screen::Stats {
+        let focus_mode = self.running && matches!(self.screen, Screen::Timer);
+
+        if !focus_mode {
             block.render(area, buf);
         }
 
         match self.screen {
-            Screen::Timer => timer::render(&self, inner, buf),
-            Screen::Stats => stats::render(&self, inner, buf),
+            Screen::Timer => timer::render(self, inner, buf),
+            Screen::Stats(view) => stats::render(self, view, inner, buf),
         }
     }
 }
