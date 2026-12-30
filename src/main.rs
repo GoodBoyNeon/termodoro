@@ -8,6 +8,7 @@ use ratatui::{
     widgets::{Block, Paragraph, Widget},
 };
 use std::{
+    fmt::format,
     io,
     time::{Duration, Instant},
 };
@@ -27,6 +28,7 @@ impl Default for App {
             mode: 2,
             secs: MODES[2],
             running: false,
+            screen: Screen::Timer,
             initial_screen: true,
             phase: Phase::Work,
             work_count: 0,
@@ -57,47 +59,23 @@ pub const BAR_EMPTY: &str = "░";
 
 pub const COLON: Glyph = ["     ", "  █  ", "     ", "  █  ", "     "];
 
-fn glyph(c: char) -> Option<&'static Glyph> {
-    match c {
-        ':' => Some(&COLON),
-        _ => c.to_digit(10).map(|d| &DIGITS[d as usize]),
-    }
-}
-
-pub fn glyph_format(s: &str) -> String {
-    (0..5)
-        .map(|row| {
-            s.chars()
-                .filter_map(glyph)
-                .map(|g| g[row])
-                .collect::<Vec<_>>()
-                .join(" ")
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-pub fn progress_bar(remaining_secs: u64, total_secs: u64) -> String {
-    // let remaining_percent = remaining_secs / total_secs;
-    let empty = (remaining_secs * BAR_LENGTH as u64 / total_secs) as usize;
-
-    format!(
-        "{}{}",
-        BAR_FILLED.repeat(BAR_LENGTH as usize - empty),
-        BAR_EMPTY.repeat(empty),
-    )
-}
-
 #[derive(Debug)]
 pub struct App {
     mode: usize, // index into MODES
     secs: u64,   // time left
     running: bool,
+    screen: Screen,
     initial_screen: bool,
     phase: Phase,
     last_tick: Instant,
     work_count: u8,
     exit: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Screen {
+    Timer,
+    Stats,
 }
 
 impl App {
@@ -170,6 +148,7 @@ impl App {
     fn handle_key_event(&mut self, key_event: event::KeyEvent) {
         match key_event.code {
             KeyCode::Char('q') => self.exit(),
+            KeyCode::Tab => self.screen = self.next_screen(),
             KeyCode::Char(' ') => {
                 self.running = !self.running;
                 self.last_tick = Instant::now();
@@ -190,27 +169,8 @@ impl App {
     fn exit(&mut self) {
         self.exit = true;
     }
-}
 
-impl Widget for &App {
-    fn render(self, area: Rect, buf: &mut Buffer) {
-        let title = Line::from(" TERMODORO ").bold();
-
-        let instructions = Line::from(vec![
-            " Start/Pause ".into(),
-            "<Space>".blue().bold(),
-            " Restart ".into(),
-            "<Alt + R>".blue().bold(),
-            " Change Mode ".into(),
-            "<1-5>".blue().bold(),
-            " Quit ".into(),
-            "<Q>".blue().bold(),
-        ]);
-
-        let block = Block::default()
-            .title(title.centered())
-            .title_bottom(instructions.centered());
-
+    fn render_timer(&self, area: Rect, buf: &mut Buffer) {
         let time = format!(
             "{:02}:{:02}:{:02}",
             self.secs / 3600,
@@ -218,15 +178,8 @@ impl Widget for &App {
             self.secs % 60
         );
 
-        let area = area.inner(Margin::new(0, 1)); // (horizontal, vertical)
-        let inner = block.inner(area);
-
-        if !self.running {
-            block.render(area, buf);
-        }
-
         let [main_area, mode_area] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(inner);
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
 
         let [central_area, _, phase_area, paused_area] = Layout::vertical([
             Constraint::Length(8), // timer
@@ -282,6 +235,68 @@ impl Widget for &App {
             .render(mode_area, buf);
         }
     }
+
+    fn render_stats(&self, area: Rect, buf: &mut Buffer) {
+        Line::from("Heatmap coming soon")
+            .centered()
+            .render(area, buf);
+    }
+
+    fn next_screen(&self) -> Screen {
+        match self.screen {
+            Screen::Timer => Screen::Stats,
+            Screen::Stats => Screen::Timer,
+        }
+    }
+}
+
+impl Widget for &App {
+    fn render(self, area: Rect, buf: &mut Buffer) {
+        let tab = |name: &str, screen: Screen| {
+            if self.screen == screen {
+                format!("[{name}]").yellow().bold()
+            } else {
+                format!(" {name} ").gray()
+            }
+        };
+
+        let title = Line::from(vec![
+            "TERMODORO  ".bold(),
+            tab("Timer", Screen::Timer),
+            tab("Stats", Screen::Stats),
+        ]);
+
+        let mut hints = vec![" Switch ".into(), "<Tab>".blue().bold()];
+
+        if self.screen == Screen::Timer {
+            hints.extend([
+                " Start/Pause ".into(),
+                "<Space>".blue().bold(),
+                " Restart ".into(),
+                "<Alt + R>".blue().bold(),
+                " Change Mode ".into(),
+                "<1-5>".blue().bold(),
+            ]);
+        }
+        hints.extend([" Quit ".into(), "<Q>".blue().bold()]);
+
+        let block = Block::default()
+            .title(title.centered())
+            .title_bottom(Line::from(hints).centered());
+
+        let area = area.inner(Margin::new(0, 1));
+        let inner = block.inner(area);
+
+        // still hidden while the timer runs, like before
+        if !self.running || self.screen == Screen::Stats {
+            block.render(area, buf);
+        }
+
+        match self.screen {
+            Screen::Timer => self.render_timer(inner, buf),
+            Screen::Stats => self.render_stats(inner, buf),
+        }
+    }
 }
 
 fn main() -> io::Result<()> {
@@ -291,4 +306,35 @@ fn main() -> io::Result<()> {
 
 fn app(terminal: &mut DefaultTerminal) -> std::io::Result<()> {
     App::default().run(terminal)
+}
+
+fn glyph(c: char) -> Option<&'static Glyph> {
+    match c {
+        ':' => Some(&COLON),
+        _ => c.to_digit(10).map(|d| &DIGITS[d as usize]),
+    }
+}
+
+pub fn glyph_format(s: &str) -> String {
+    (0..5)
+        .map(|row| {
+            s.chars()
+                .filter_map(glyph)
+                .map(|g| g[row])
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+pub fn progress_bar(remaining_secs: u64, total_secs: u64) -> String {
+    // let remaining_percent = remaining_secs / total_secs;
+    let empty = (remaining_secs * BAR_LENGTH as u64 / total_secs) as usize;
+
+    format!(
+        "{}{}",
+        BAR_FILLED.repeat(BAR_LENGTH as usize - empty),
+        BAR_EMPTY.repeat(empty),
+    )
 }
