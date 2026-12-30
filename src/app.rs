@@ -1,3 +1,4 @@
+use crate::data;
 use crate::screens::timer::Phase;
 use crate::screens::{
     stats,
@@ -80,6 +81,10 @@ impl App {
             }
             Phase::Work => {
                 self.work_count += 1;
+
+                let today = chrono::Local::now().date_naive();
+                let _ = data::save_session(today, MODES[self.mode] / 60);
+
                 if self.work_count.is_multiple_of(4) {
                     self.phase = Phase::LongBreak;
                     self.secs = timer::LONG_BREAK_SECS;
