@@ -13,7 +13,7 @@ use ratatui::{
     text::Span,
     widgets::Paragraph,
 };
-use std::time::Instant;
+use std::{iter, time::Instant};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase {
@@ -37,11 +37,12 @@ pub fn render(app: &App, area: Rect, buf: &mut Buffer) {
     let [main_area, mode_area] =
         Layout::vertical([Constraint::Fill(1), Constraint::Length(1)]).areas(area);
 
-    let [central_area, _, phase_area, paused_area] = Layout::vertical([
+    let [central_area, _, phase_area, paused_area, dots_area] = Layout::vertical([
         Constraint::Length(8), // timer
         Constraint::Length(1), // gap
         Constraint::Length(1), // phase
         Constraint::Length(1), // paused status
+        Constraint::Length(1), // cycle dots
     ])
     .flex(Flex::Center)
     .areas(main_area);
@@ -65,17 +66,18 @@ pub fn render(app: &App, area: Rect, buf: &mut Buffer) {
         .centered()
         .render(timer_area, buf);
 
-    Paragraph::new(progress_bar(
+    let (progress_filled, progress_empty) = progress_bar(
         app.secs,
         match app.phase {
             Phase::Work => MODES[app.mode],
             Phase::Break => BREAK_SECS,
             Phase::LongBreak => LONG_BREAK_SECS,
         },
-    ))
-    .fg(timer_color)
-    .centered()
-    .render(progress_bar_area, buf);
+    );
+
+    Line::from(vec![progress_filled.fg(phase_color), progress_empty.gray()])
+        .centered()
+        .render(progress_bar_area, buf);
 
     Line::from(phase)
         .fg(phase_color)
@@ -88,6 +90,25 @@ pub fn render(app: &App, area: Rect, buf: &mut Buffer) {
             .centered()
             .render(paused_area, buf);
     };
+
+    let complete_cycles = if app.phase == Phase::LongBreak {
+        4
+    } else {
+        (app.work_count % 4) as usize
+    };
+
+    let cycle_dots_text = format!(
+        "{} {}/{}",
+        iter::repeat_n("● ", complete_cycles)
+            .chain(iter::repeat_n("○ ", 4 - complete_cycles))
+            .collect::<String>(),
+        complete_cycles,
+        4
+    );
+
+    Line::from(cycle_dots_text.gray())
+        .centered()
+        .render(dots_area, buf);
 
     if !app.running {
         Line::from(vec![

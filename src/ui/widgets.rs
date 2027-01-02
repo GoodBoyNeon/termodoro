@@ -14,8 +14,8 @@ pub const DIGITS: [Glyph; 10] = [
 ];
 
 pub const BAR_LENGTH: u8 = 67;
-pub const BAR_FILLED: &str = "█";
-pub const BAR_EMPTY: &str = "░";
+pub const BAR_FILLED: &str = "━";
+pub const BAR_EMPTY: &str = "─";
 
 pub const COLON: Glyph = ["     ", "  █  ", "     ", "  █  ", "     "];
 
@@ -39,13 +39,15 @@ pub fn glyph_format(s: &str) -> String {
         .join("\n")
 }
 
-pub fn progress_bar(remaining_secs: u64, total_secs: u64) -> String {
+pub fn progress_bar(remaining_secs: u64, total_secs: u64) -> (String, String) {
     // let remaining_percent = remaining_secs / total_secs;
     let empty = (remaining_secs * BAR_LENGTH as u64 / total_secs) as usize;
 
-    format!(
-        "{}{}",
+    // format!(
+    // "{}{}",
+    (
         BAR_FILLED.repeat(BAR_LENGTH as usize - empty),
         BAR_EMPTY.repeat(empty),
     )
+    // )
 }
