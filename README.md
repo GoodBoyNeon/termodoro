@@ -70,4 +70,4 @@ Everything stays on your machine.
 - [x] Timer with work and break phases
 - [x] Tabs
 - [x] Save sessions
-- [ ] GitHub-style focus heatmap
+- [x] GitHub-style focus heatmap
